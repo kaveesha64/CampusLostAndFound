@@ -1,0 +1,134 @@
+
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  Timestamp,
+  Unsubscribe,
+  updateDoc,
+} from "firebase/firestore";
+
+import { db } from "../config/firebaseConfig";
+
+// Define item status
+export type ItemStatus = "Lost" | "Found";
+
+// Define input data
+export interface ItemInput {
+  title: string;
+  location: string;
+  contact: string;
+  status: ItemStatus;
+}
+
+// Define lost and found item
+export interface LostFoundItem extends ItemInput {
+  id: string;
+  createdAt?: Timestamp | null;
+}
+
+// Collection name
+const COLLECTION_NAME = "lost_items";
+
+// Collection reference
+const itemsCollectionRef = collection(db, COLLECTION_NAME);
+
+/**
+ * CREATE: Add a new lost/found item
+ */
+export const addItem = async ({
+  title,
+  location,
+  contact,
+  status,
+}: ItemInput): Promise<string> => {
+  const docRef = await addDoc(itemsCollectionRef, {
+    title: title.trim(),
+    location: location.trim(),
+    contact: contact.trim(),
+    status: status || "Lost",
+    createdAt: serverTimestamp(),
+  });
+
+  return docRef.id;
+};
+
+/**
+ * READ (Real-Time): Listen for live updates
+ */
+export const subscribeToItems = (
+  onData: (items: LostFoundItem[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe => {
+  const q = query(
+    itemsCollectionRef,
+    orderBy("createdAt", "desc")
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const itemsList: LostFoundItem[] = snapshot.docs.map(
+        (docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<LostFoundItem, "id">),
+        })
+      );
+
+      onData(itemsList);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+};
+
+/**
+ * UPDATE (Full Edit): Update an existing item's details
+ */
+export const updateItem = async (
+  id: string,
+  { title, location, contact, status }: ItemInput
+): Promise<void> => {
+  const itemDocRef = doc(db, COLLECTION_NAME, id);
+
+  await updateDoc(itemDocRef, {
+    title: title.trim(),
+    location: location.trim(),
+    contact: contact.trim(),
+    status,
+  });
+};
+
+/**
+ * UPDATE (Quick Toggle): Switch status
+ */
+export const toggleItemStatus = async (
+  id: string,
+  currentStatus: ItemStatus
+): Promise<void> => {
+  const itemDocRef = doc(db, COLLECTION_NAME, id);
+
+  const nextStatus: ItemStatus =
+    currentStatus === "Lost" ? "Found" : "Lost";
+
+  await updateDoc(itemDocRef, {
+    status: nextStatus,
+  });
+};
+
+/**
+ * DELETE: Permanently remove an item
+ */
+export const deleteItem = async (
+  id: string
+): Promise<void> => {
+  const itemDocRef = doc(db, COLLECTION_NAME, id);
+
+  await deleteDoc(itemDocRef);
+};
